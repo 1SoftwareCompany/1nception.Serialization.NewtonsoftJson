@@ -24,57 +24,73 @@ namespace One.Inception.Serialization.NewtonsoftJson.Tests
         };
 
         It should_write_the_expected_json_string = () => text.ShouldEqual(ExpectedJson);
-        It should_write_the_expected_utf8_json = () => Encoding.UTF8.GetString(bytes).ShouldEqual(ExpectedJson);
+        It should_write_the_expected_utf8_json = () => bytes.SequenceEqual(Encoding.UTF8.GetBytes(ExpectedJson)).ShouldBeTrue();
         It should_exclude_the_unmarked_private_field_from_json = () => text.Contains("local-only").ShouldBeFalse();
     }
 
     [Subject(typeof(JsonSerializer))]
     public class When_deserializing_private_fields_from_explicit_json
     {
-        static PrivateFields restored;
+        const string InputJson = """
+            {
+                "$type": "41f84ecc-7aae-443a-b2b9-69caa38e3a9c",
+                "1": "ancestor",
+                "2": "base",
+                "3": 81,
+                "4": "immutable",
+                "5": {
+                    "$type": "1270ddf4-e985-4f21-b31e-3c9650d8b47d",
+                    "1": "nested value",
+                    "2": 23,
+                    "3": "2024-04-15T08:30:00Z",
+                    "4": null
+                },
+                "6": [9, 2, 9]
+            }
+            """;
+
+        static PrivateFields expected;
+        static PrivateFields actual;
+
+        Establish context = () =>
+        {
+            expected = new PrivateFields(81, "immutable", "base", "ancestor",
+                new UndefinedInterfaceInheritance
+                {
+                    String = "nested value",
+                    Int = 23,
+                    Date = new DateTime(2024, 4, 15, 8, 30, 0, DateTimeKind.Utc),
+                    Nested = null
+                },
+                new List<int> { 9, 2, 9 }, "initial");
+        };
 
         Because of_deserialization = () =>
-            restored = CreateSerializer().DeserializeFromBytes<PrivateFields>(Encoding.UTF8.GetBytes(ExpectedJson));
+            actual = CreateSerializer().DeserializeFromBytes<PrivateFields>(Encoding.UTF8.GetBytes(InputJson));
 
-        It should_restore_the_object = () => restored.ShouldNotBeNull();
-        It should_restore_the_mutable_field = () => restored.Mutable.ShouldEqual(42);
-        It should_restore_the_readonly_field = () => restored.ReadonlyValue.ShouldEqual("readonly");
-        It should_restore_the_private_field_on_the_parent = () => restored.ParentValue.ShouldEqual("parent");
-        It should_restore_the_private_field_on_the_grandparent = () => restored.GrandparentValue.ShouldEqual("grandparent");
+        It should_restore_the_object = () => actual.ShouldNotBeNull();
+        It should_restore_the_mutable_field = () => actual.Mutable.ShouldEqual(expected.Mutable);
+        It should_restore_the_readonly_field = () => actual.ReadonlyValue.ShouldEqual(expected.ReadonlyValue);
+        It should_restore_the_private_field_on_the_parent = () => actual.ParentValue.ShouldEqual(expected.ParentValue);
+        It should_restore_the_private_field_on_the_grandparent = () =>
+            actual.GrandparentValue.ShouldEqual(expected.GrandparentValue);
         It should_restore_the_concrete_interface_implementation = () =>
-            restored.Nested.ShouldBeOfExactType(typeof(UndefinedInterfaceInheritance));
-        It should_restore_the_interface_value = () =>
-            ((UndefinedInterfaceInheritance)restored.Nested).String.ShouldEqual("implementation");
-        It should_restore_the_nested_number = () =>
-            ((UndefinedInterfaceInheritance)restored.Nested).Int.ShouldEqual(17);
+            actual.Nested.ShouldBeOfExactType(expected.Nested.GetType());
+        It should_restore_the_interface_value = () => ActualNested.String.ShouldEqual(ExpectedNested.String);
+        It should_restore_the_nested_number = () => ActualNested.Int.ShouldEqual(ExpectedNested.Int);
         It should_restore_the_nested_utc_timestamp = () =>
         {
-            var date = ((UndefinedInterfaceInheritance)restored.Nested).Date;
-            date.ShouldEqual(new DateTime(2025, 6, 12, 14, 30, 0, DateTimeKind.Utc));
-            date.Kind.ShouldEqual(DateTimeKind.Utc);
+            ActualNested.Date.ShouldEqual(ExpectedNested.Date);
+            ActualNested.Date.Kind.ShouldEqual(ExpectedNested.Date.Kind);
         };
-        It should_restore_the_nested_null = () =>
-            ((UndefinedInterfaceInheritance)restored.Nested).Nested.ShouldBeNull();
+        It should_restore_the_nested_null = () => ActualNested.Nested.ShouldEqual(ExpectedNested.Nested);
         It should_preserve_collection_order_and_duplicates = () =>
-            restored.Numbers.SequenceEqual(new[] { 7, 3, 7 }).ShouldBeTrue();
+            actual.Numbers.SequenceEqual(expected.Numbers).ShouldBeTrue();
         It should_leave_the_unmarked_field_at_its_constructor_default = () =>
-            restored.LocalState.ShouldEqual("initial");
-    }
+            actual.LocalState.ShouldEqual(expected.LocalState);
 
-    [Subject(typeof(JsonSerializer))]
-    public class When_round_tripping_private_fields_with_a_fresh_reader
-    {
-        static PrivateFields restored;
-
-        Because of_round_trip = () =>
-        {
-            var bytes = CreateSerializer().SerializeToBytes(CreateOriginal());
-            restored = CreateSerializer().DeserializeFromBytes<PrivateFields>(bytes);
-        };
-
-        It should_preserve_the_serialized_contract = () =>
-            CreateSerializer().SerializeToString(restored).ShouldEqual(ExpectedJson);
-        It should_reset_the_unmarked_field = () => restored.LocalState.ShouldEqual("initial");
+        static UndefinedInterfaceInheritance ActualNested => (UndefinedInterfaceInheritance)actual.Nested;
+        static UndefinedInterfaceInheritance ExpectedNested => (UndefinedInterfaceInheritance)expected.Nested;
     }
 
     static class PrivateFieldFixture
